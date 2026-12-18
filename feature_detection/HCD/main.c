@@ -26,7 +26,8 @@ uint8_t* read_pgm(const char* filename, int* width, int* height)
         fscanf(fp, "%d %d %d", width, height, &maxval) != 3 ||
         *width < 1 || *height < 1 ||
         maxval != 255 ||
-        (size_t)*width > SIZE_MAX / (size_t)*height) {
+        (size_t)*width > SIZE_MAX / (size_t)*height) 
+    {
         fclose(fp);
         return NULL;
     }
@@ -35,7 +36,8 @@ uint8_t* read_pgm(const char* filename, int* width, int* height)
     int separator = fgetc(fp);
     if (separator == EOF || separator != ' ' &&
         separator != '\n' && separator != '\r' &&
-        separator != '\t') {
+        separator != '\t') 
+    {
         fclose(fp);
         return NULL;
     }
@@ -105,16 +107,19 @@ void compute_harris_response(const float* gx, const float* gy, int width, int he
 {
     const float k = 0.04f;
 
-    for (int y = 2; y < height - 2; y++) {
-        for (int x = 2; x < width - 2; x++) {
+    for (int y = 2; y < height - 2; y++) 
+    {
+        for (int x = 2; x < width - 2; x++) 
+        {
 
             float sxx = 0.0f;
             float syy = 0.0f;
             float sxy = 0.0f;
 
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-
+            for (int dy = -1; dy <= 1; dy++) 
+            {
+                for (int dx = -1; dx <= 1; dx++) 
+                {
                     int idx = (y + dy) * width + (x + dx);
 
                     float ix = gx[idx];
@@ -129,8 +134,7 @@ void compute_harris_response(const float* gx, const float* gy, int width, int he
             float det = sxx * syy - sxy * sxy;
             float trace = sxx + syy;
 
-            response[y * width + x] =
-                det - k * trace * trace;
+            response[y * width + x] = det - k * trace * trace;
         }
     }
 }
