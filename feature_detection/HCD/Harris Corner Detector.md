@@ -121,6 +121,25 @@ Thus `Sxx` reflects the **aggregate horizontal gradient energy / intensity varia
 
 Our basic implementation uses a 3×3 window for each of these **separate** stages; more general implementations may use Gaussian-weighted neighborhoods for tensor aggregation.
 
+### Question: Are `Sxx`, `Syy`, and `Sxy` matrices or single values?
+
+**At any one pixel `(x,y)`, all three are individual scalar (summation) values, not matrices.** The three numbers form **one 2×2 structure tensor** for that pixel:
+
+```text
+M(x,y) = [ Sxx(x,y)   Sxy(x,y) ]
+         [ Sxy(x,y)   Syy(x,y) ]
+```
+
+Each pixel has its *own* three sums and therefore its *own* tensor and Harris response. If we store these values across the whole image, `Sxx_map`, `Syy_map`, and `Sxy_map` would each be a 2D image-sized array. **Our baseline C code does not allocate these three maps**: it uses local `float sxx`, `syy`, and `sxy` accumulators for the current pixel, calculates one `R`, stores it in the response map, and moves to the next pixel.
+
+**In short:** one pixel → three scalar sums → one 2×2 tensor → one response value.
+
+### Question: Aren't we adding the same gradient values again at neighboring pixels?
+
+**Yes, intentionally.** The windows overlap, so a gradient value can contribute to multiple **different pixels'** tensors. It is not added multiple times by mistake within the same tensor.
+
+The baseline recalculates overlapping local sums to remain clear and simple. For a faster implementation, precompute `Ix²`, `Iy²`, and `IxIy` product maps and use sliding-window sums: when a window shifts horizontally, subtract the contribution of the outgoing column and add that of the incoming column. This reduces redundant calculations without changing the tensor's meaning.
+
 ---
 
 ## 4. Eigenvalues and the ellipse interpretation
