@@ -1,0 +1,490 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <ctype.h>
+#include <limits.h>
+
+#define PATCH_SIZE     5
+#define SEARCH_RADIUS  10
+#define CROSS_SIZE     5
+
+typedef struct 
+{
+    int width;
+    int height;
+    uint8_t* data;
+} GrayImage;
+
+typedef struct 
+{
+    int x;
+    int y;
+    uint64_t score;
+} MatchResult;
+
+
+
+// Read next PGM header token, skipping whitespace/comments.
+int read_token(FILE* fp, char* token, size_t capacity)
+{
+    int c;
+    size_t i = 0;
+
+    do {
+        c = fgetc(fp);
+
+        if (c == '#') {
+            while (c != '\n' && c != EOF)
+                c = fgetc(fp);
+        }
+    } while (c != EOF && isspace((unsigned char)c));
+
+    if (c == EOF)
+        return 0;
+
+    while (c != EOF && !isspace((unsigned char)c)) 
+    {
+        if (i + 1 >= capacity)
+            return 0;
+
+        token[i++] = (char)c;
+        c = fgetc(fp);
+    }
+
+    token[i] = '\0';
+
+    return i > 0;
+}
+
+
+
+// Read an 8-bit grayscale PGM (P5) image.
+int read_pgm(const char* filename, GrayImage* image)
+{
+    FILE* fp = fopen(filename, "rb");
+    char token[64];
+
+    if (!fp) 
+    {
+        printf("Cannot open %s\n", filename);
+        return 0;
+    }
+
+    if (!read_token(fp, token, sizeof(token)) || strcmp(token, "P5") != 0)
+    {
+        printf("Only P5 PGM format is supported\n");
+        fclose(fp);
+        return 0;
+    }
+
+    if (!read_token(fp, token, sizeof(token))) 
+    {
+        fclose(fp);
+        return 0;
+    }
+    image->width = atoi(token);
+
+    if (!read_token(fp, token, sizeof(token))) 
+    {
+        fclose(fp);
+        return 0;
+    }
+    image->height = atoi(token);
+
+    if (!read_token(fp, token, sizeof(token)) || strcmp(token, "255") != 0)
+    {
+        printf("Only 8-bit PGM images are supported\n");
+        fclose(fp);
+        return 0;
+    }
+
+    if (image->width <= 0 || image->height <= 0 ||
+        (size_t)image->width > SIZE_MAX / (size_t)image->height) 
+    {
+        fclose(fp);
+        return 0;
+    }
+
+    size_t size = (size_t)image->width * image->height;
+
+    image->data = malloc(size);
+
+    if (!image->data) 
+    {
+        fclose(fp);
+        return 0;
+    }
+
+    if (fread(image->data, 1, size, fp) != size) 
+    {
+        printf("Error reading image data\n");
+        free(image->data);
+        image->data = NULL;
+        fclose(fp);
+        return 0;
+    }
+
+    fclose(fp);
+    return 1;
+}
+
+
+/*
+ * Extract a raw patch descriptor around (x, y).
+ * Descriptor is stored in row-major order.
+ * Returns:
+ *   1 = Success
+ *   0 = Patch outside image boundaries
+*/
+int extract_raw_patch(const GrayImage* image, int x, int y,
+                            int patch_size, uint8_t* descriptor)
+{
+    int half = patch_size / 2;
+
+    if (patch_size <= 0 || patch_size % 2 == 0 ||
+        x < half || y < half ||
+        x >= image->width - half || y >= image->height - half)
+    {
+        return 0;
+    }
+
+    int index = 0;
+
+    for (int row = -half; row <= half; row++) 
+    {
+        for (int col = -half; col <= half; col++) 
+        {
+            int pixel_x = x + col;
+            int pixel_y = y + row;
+
+            descriptor[index++] = image->data[pixel_y * image->width + pixel_x];
+        }
+    }
+
+    return 1;
+}
+
+// Sum of Absolute Differences
+uint64_t compute_sad(const uint8_t* a, const uint8_t* b, int length)
+{
+    uint64_t sad = 0;
+
+    for (int i = 0; i < length; i++) 
+    {
+        int difference = (int)a[i] - (int)b[i];
+
+        if (difference < 0)
+            difference = -difference;
+
+        sad += difference;
+    }
+
+    return sad;
+}
+
+
+uint64_t compute_ssd(const uint8_t* a, const uint8_t* b, int length)
+{
+    uint64_t ssd = 0;
+
+    for (int i = 0; i < length; i++) 
+    {
+        int difference = (int)a[i] - (int)b[i];
+        ssd += (uint64_t)(difference * difference);
+    }
+
+    return ssd;
+}
+
+// Find best matching patch using SAD and SSD.
+// Both metrics are evaluated independently.
+int find_best_match(const GrayImage* image, const uint8_t* reference_descriptor,
+                    int feature_x, int feature_y, int patch_size, int search_radius,
+                                        MatchResult* best_sad, MatchResult* best_ssd)
+{
+    int descriptor_length = patch_size * patch_size;
+
+    uint8_t* candidate_descriptor = malloc((size_t)descriptor_length);
+
+    if (!candidate_descriptor)
+        return 0;
+
+    best_sad->score = UINT64_MAX;
+    best_ssd->score = UINT64_MAX;
+
+    int found = 0;
+    for (int dy = -search_radius; dy <= search_radius; dy++) 
+    {
+        for (int dx = -search_radius; dx <= search_radius; dx++) 
+        {
+            int candidate_x = feature_x + dx;
+            int candidate_y = feature_y + dy;
+
+            /* Skip candidates whose patches cross image boundaries. */
+            if (!extract_raw_patch(image, candidate_x, candidate_y, patch_size, candidate_descriptor))
+            {
+                continue;
+            }
+
+            found = 1;
+            uint64_t sad = compute_sad(reference_descriptor, candidate_descriptor, descriptor_length);
+            uint64_t ssd = compute_ssd(reference_descriptor, candidate_descriptor, descriptor_length);
+            if (sad < best_sad->score) 
+            {
+                best_sad->score = sad;
+                best_sad->x = candidate_x;
+                best_sad->y = candidate_y;
+            }
+
+            if (ssd < best_ssd->score) 
+            {
+                best_ssd->score = ssd;
+                best_ssd->x = candidate_x;
+                best_ssd->y = candidate_y;
+            }
+        }
+    }
+
+    free(candidate_descriptor);
+
+    return found;
+}
+
+
+// Convert grayscale image to RGB.
+// R = G = B = grayscale pixel value.
+uint8_t* grayscale_to_rgb(const GrayImage* image)
+{
+    size_t pixels = (size_t)image->width * image->height;
+
+    if (pixels > SIZE_MAX / 3)
+        return NULL;
+
+    uint8_t* rgb = malloc(pixels * 3);
+
+    if (!rgb)
+        return NULL;
+
+    for (size_t i = 0; i < pixels; i++) 
+    {
+        rgb[3 * i] = image->data[i];
+        rgb[3 * i + 1] = image->data[i];
+        rgb[3 * i + 2] = image->data[i];
+    }
+
+    return rgb;
+}
+
+
+// Set RGB pixel if coordinates are valid.
+void set_pixel(uint8_t* rgb, int width, int height, 
+                int x, int y, uint8_t r, uint8_t g, uint8_t b)
+{
+    if (x < 0 || x >= width ||
+        y < 0 || y >= height)
+        return;
+
+    size_t index = ((size_t)y * width + x) * 3;
+
+    rgb[index] = r;
+    rgb[index + 1] = g;
+    rgb[index + 2] = b;
+}
+
+
+// Draw a colored cross centered at (x, y).
+void draw_cross(uint8_t* rgb, int width, int height,
+    int x, int y, int size, uint8_t r, uint8_t g, uint8_t b)
+{
+    for (int offset = -size; offset <= size; offset++) 
+    {
+        /* Horizontal line */
+        set_pixel(rgb, width, height, x + offset, y, r, g, b);
+        /* Vertical line */
+        set_pixel(rgb, width, height, x, y + offset, r, g, b);
+    }
+}
+
+
+// Save RGB image in binary PPM (P6) format.
+int save_ppm(const char* filename,
+    const uint8_t* rgb,
+    int width, int height)
+{
+    FILE* fp = fopen(filename, "wb");
+
+    if (!fp)
+        return 0;
+
+    fprintf(fp, "P6\n%d %d\n255\n", width, height);
+
+    size_t size = (size_t)width * height * 3;
+
+    int success = (fwrite(rgb, 1, size, fp) == size);
+
+    fclose(fp);
+
+    return success;
+}
+
+
+// Print raw patch descriptor as a matrix.
+void print_descriptor(const uint8_t* descriptor,
+    int patch_size)
+{
+    printf("\nRaw Patch Descriptor:\n");
+
+    for (int row = 0; row < patch_size; row++) {
+
+        for (int col = 0; col < patch_size; col++) {
+
+            printf("%4u",
+                descriptor[row * patch_size + col]);
+        }
+
+        printf("\n");
+    }
+}
+
+int main(int argc, char* argv[])
+{
+    const char* reference_filename = "reference.pgm";
+    const char* target_filename = "target.pgm";
+
+    int feature_x = (int)150;
+    if (feature_x < INT_MIN || feature_x > INT_MAX)
+    {
+        printf("Invalid feature_x\n");
+        return 1;
+    }
+
+    int feature_y = (int)100;
+    if (feature_y < INT_MIN || feature_y > INT_MAX)
+    {
+        printf("Invalid feature_y\n");
+        return 1;
+    }
+
+    GrayImage image1 = { 0 };
+    GrayImage image2 = { 0 };
+    uint8_t reference_descriptor[PATCH_SIZE * PATCH_SIZE];
+
+    MatchResult best_sad = { 0 };
+    MatchResult best_ssd = { 0 };
+
+    uint8_t* rgb_reference = NULL;
+    uint8_t* rgb_matched = NULL;
+
+    int status = 1;
+
+    /* Step 1: Read both images */
+    if (!read_pgm(reference_filename, &image1))
+        goto cleanup;
+
+    if (!read_pgm(target_filename, &image2))
+        goto cleanup;
+
+    /* Step 2: Verify image dimensions */
+    if (image1.width != image2.width || image1.height != image2.height)
+    {
+        printf("Images must have identical dimensions\n");
+        goto cleanup;
+    }
+
+    /* Step 3: Extract reference descriptor */
+    if (!extract_raw_patch(&image1, feature_x, feature_y, PATCH_SIZE, reference_descriptor))
+    {
+        printf("Feature patch is outside image boundaries\n");
+        goto cleanup;
+    }
+
+    printf("Reference Feature: (%d, %d)\n", feature_x, feature_y);
+
+    printf("Patch Size: %dx%d\n", PATCH_SIZE, PATCH_SIZE);
+    printf("Search Radius: %d\n", SEARCH_RADIUS);
+
+    print_descriptor(reference_descriptor, PATCH_SIZE);
+
+    /* Step 4: Search for best SAD and SSD matches */
+    if (!find_best_match(&image2, reference_descriptor, feature_x, feature_y,
+                                    PATCH_SIZE, SEARCH_RADIUS, &best_sad, &best_ssd))
+    {
+        printf("No valid candidate patches found\n");
+        goto cleanup;
+    }
+
+    /* Step 5: Print matching results */
+    printf("\nSAD Best Match:\n");
+    printf("  Position: (%d, %d)\n", best_sad.x, best_sad.y);
+    printf("  Score: %llu\n", (unsigned long long)best_sad.score);
+    printf("  Motion Vector: (%d, %d)\n", best_sad.x - feature_x, best_sad.y - feature_y);
+
+    printf("\nSSD Best Match:\n");
+    printf("  Position: (%d, %d)\n", best_ssd.x, best_ssd.y);
+    printf("  Score: %llu\n", (unsigned long long)best_ssd.score);
+    printf("  Motion Vector: (%d, %d)\n", best_ssd.x - feature_x, best_ssd.y - feature_y);
+
+    int same_match = (best_sad.x == best_ssd.x && best_sad.y == best_ssd.y);
+
+    printf("\nMatch Agreement: %s\n", same_match ? "YES" : "NO");
+
+    /* Step 6: Convert images to RGB */
+    rgb_reference = grayscale_to_rgb(&image1);
+    rgb_matched = grayscale_to_rgb(&image2);
+
+    if (!rgb_reference || !rgb_matched) 
+    {
+        printf("RGB allocation failed\n");
+        goto cleanup;
+    }
+
+    /* Step 7: Mark reference feature in RED */
+    draw_cross(rgb_reference, image1.width, image1.height, 
+                    feature_x, feature_y, CROSS_SIZE, 255, 0, 0);
+
+    /* Step 8: Mark matched features */
+    if (same_match) 
+    {
+        /* Both algorithms agree: GREEN */
+        draw_cross(rgb_matched, image2.width, image2.height,
+            best_sad.x, best_sad.y, CROSS_SIZE, 0, 255, 0);
+    }
+    else 
+    {
+        /* SAD: RED */
+        draw_cross(rgb_matched, image2.width, image2.height,
+                    best_sad.x, best_sad.y, CROSS_SIZE, 255, 0, 0);
+
+        /* SSD: BLUE */
+        draw_cross(rgb_matched, image2.width, image2.height,
+                    best_ssd.x, best_ssd.y, CROSS_SIZE, 0, 0, 255);
+    }
+
+    /* Step 9: Save visualization images */
+    if (!save_ppm("reference_marked.ppm", rgb_reference, image1.width, image1.height))
+    {
+        printf("Failed to save reference image\n");
+        goto cleanup;
+    }
+
+    if (!save_ppm("matched_marked.ppm", rgb_matched, image2.width, image2.height))
+    {
+        printf("Failed to save matched image\n");
+        goto cleanup;
+    }
+
+    printf("\nOutput images generated:\n");
+    printf("  reference_marked.ppm\n");
+    printf("  matched_marked.ppm\n");
+
+    status = 0;
+
+cleanup:
+    free(rgb_reference);
+    free(rgb_matched);
+    free(image1.data);
+    free(image2.data);
+
+    return status;
+}
