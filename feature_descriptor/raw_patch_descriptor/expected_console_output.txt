@@ -1,0 +1,26 @@
+Reference Feature: (150, 100)
+Patch Size: 5x5
+Search Radius: 10
+
+Raw Patch Descriptor:
+  70  70  70  70  70
+  70  70  70  70  70
+  70  70 210 210 210
+  70  70 210 210 210
+  70  70 210 210 210
+
+SAD Best Match:
+  Position: (141, 103)
+  Score: 40
+  Motion Vector: (-9, 3)
+
+SSD Best Match:
+  Position: (154, 97)
+  Score: 100
+  Motion Vector: (4, -3)
+
+Match Agreement: NO
+
+Output images generated:
+  reference_marked.ppm
+  matched_marked.ppm
