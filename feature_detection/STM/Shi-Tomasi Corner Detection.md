@@ -24,8 +24,14 @@ For each candidate pixel, calculate horizontal and vertical image gradients, typ
 Sum gradient products over a local neighborhood (our initial implementation used **3 × 3**):
 
 $$
-M=\begin{bmatrix}A&B\\B&C\end{bmatrix},\qquad
-A=\sum I_x^2,\quad B=\sum I_xI_y,\quad C=\sum I_y^2.
+M = \begin{bmatrix}
+A & B \\
+B & C
+\end{bmatrix}
+$$
+
+$$
+A = \sum I_x^2, \qquad B = \sum I_x I_y, \qquad C = \sum I_y^2
 $$
 
 - **A:** horizontal gradient energy.
@@ -40,13 +46,23 @@ Both Harris and Shi-Tomasi use **all** of $A$, $B$, and $C$. The earlier diagona
 
 For a diagonal tensor, e.g.
 
-$$M=\begin{bmatrix}100&0\\0&2\end{bmatrix},$$
+$$
+M = \begin{bmatrix}
+100 & 0 \\
+0 & 2
+\end{bmatrix}
+$$
 
 the eigenvalues are directly **100** and **2**, and the principal directions align with the image X/Y axes.
 
 For a non-diagonal tensor:
 
-$$M=\begin{bmatrix}100&40\\40&100\end{bmatrix},$$
+$$
+M = \begin{bmatrix}
+100 & 40 \\
+40 & 100
+\end{bmatrix}
+$$
 
 the eigenvalues are **140** and **60**, not 100 and 100. The strongest and weakest principal directions lie at **+45° and −45°** relative to the X axis. The cross-term $B$ changes the principal directions and the eigenvalues.
 
@@ -54,7 +70,9 @@ the eigenvalues are **140** and **60**, not 100 and 100. The strongest and weake
 
 Think of a matrix as a transformation of vectors. Certain **special directions** remain on the same line when transformed: these are **eigenvectors**. Their corresponding **eigenvalues** tell how much they are scaled:
 
-$$Mv=\lambda v,\qquad v\ne0.$$
+$$
+Mv = \lambda v, \qquad v \ne 0
+$$
 
 A negative eigenvalue reverses the vector's direction; for the structure tensor, eigenvalues are nonnegative.
 
@@ -63,7 +81,7 @@ In **corner detection**:
 - **Eigenvector:** principal direction of intensity variation.
 - **Eigenvalue:** strength of the local squared-gradient variation along that direction.
 
-For example, if $M=\operatorname{diag}(4,2)$, the horizontal and vertical basis vectors are eigenvectors with eigenvalues **4** and **2**.
+For example, if $M = \operatorname{diag}(4,2)$, the horizontal and vertical basis vectors are eigenvectors with eigenvalues **4** and **2**.
 
 **Interview-ready explanation:**
 
@@ -73,23 +91,38 @@ For example, if $M=\operatorname{diag}(4,2)$, the horizontal and vertical basis 
 
 Consider shifting a small image window **within the same image** by $(u,v)$ pixels. The sum of squared intensity differences can be written as:
 
-$$E(u,v)=\sum_{x,y}[I(x+u,y+v)-I(x,y)]^2.$$
+$$
+E(u,v) = \sum_{x,y} [I(x+u,y+v) - I(x,y)]^2
+$$
 
 For small displacements, first-order Taylor approximation gives:
 
-$$I(x+u,y+v)-I(x,y)\approx I_xu+I_yv.$$
+$$
+I(x+u,y+v) - I(x,y) \approx I_x u + I_y v
+$$
 
 Substituting and expanding:
 
 $$
-E(u,v)\approx \sum(I_xu+I_yv)^2
-=Au^2+2Buv+Cv^2
-=\begin{bmatrix}u&v\end{bmatrix}M\begin{bmatrix}u\\v\end{bmatrix}.
+\begin{aligned}
+E(u,v) &\approx \sum (I_x u + I_y v)^2 \\
+&= Au^2 + 2Buv + Cv^2 \\
+&= \begin{bmatrix}u & v\end{bmatrix}
+\, M \,
+\begin{bmatrix}u \\ v\end{bmatrix}
+\end{aligned}
 $$
 
 This equation **explains why the structure tensor contains useful information about corners**. For unit-length shifts, the maximum and minimum values of this quadratic approximation are the two eigenvalues, attained along their eigenvectors.
 
-For $M=\begin{bmatrix}100&40\\40&100\end{bmatrix}$:
+For the tensor
+
+$$
+M = \begin{bmatrix}
+100 & 40 \\
+40 & 100
+\end{bmatrix}
+$$
 
 - Unit horizontal shift: approximate error **100**.
 - Unit shift along +45°: approximate error **140**.
@@ -103,22 +136,32 @@ For the same tensor:
 
 **Harris:**
 
-$$R_H=\det(M)-k\,[\operatorname{trace}(M)]^2
-=(AC-B^2)-k(A+C)^2,$$
+$$
+\begin{aligned}
+R_H &= \det(M) - k\,[\operatorname{trace}(M)]^2 \\
+&= (AC-B^2) - k(A+C)^2
+\end{aligned}
+$$
 
 where $k$ is commonly around **0.04–0.06**.
 
 **Shi-Tomasi:**
 
-$$R_{ST}=\min(\lambda_1,\lambda_2)=\lambda_{\min}.$$
+$$
+R_{ST} = \min(\lambda_1,\lambda_2) = \lambda_{\min}
+$$
 
-The eigenvalues of the symmetric $2\times2$ tensor are:
+The eigenvalues of the symmetric $2\times 2$ tensor are:
 
-$$\lambda_{1,2}=\frac{A+C\pm\sqrt{(A-C)^2+4B^2}}{2},$$
+$$
+\lambda_{1,2} = \frac{A+C \pm \sqrt{(A-C)^2+4B^2}}{2}
+$$
 
 so:
 
-$$\boxed{R_{ST}=\frac{A+C-\sqrt{(A-C)^2+4B^2}}{2}}.$$
+$$
+\boxed{R_{ST} = \frac{A+C-\sqrt{(A-C)^2+4B^2}}{2}}
+$$
 
 Examples:
 
@@ -139,7 +182,9 @@ Shi-Tomasi directly demands that even the **weaker** principal direction have en
 3. Compute the **minimum eigenvalue** and store it in a response matrix (one score per valid pixel).
 4. Find the maximum response $R_{\max}$, then apply a relative **quality threshold**:
 
-   $$T=q\,R_{\max}.$$
+   $$
+   T = q\,R_{\max}
+   $$
 
 5. Apply **3 × 3 non-maximum suppression (NMS)** to retain local response maxima; deterministic tie-breaking resolves equal neighboring scores.
 6. Sort candidate points by response, **strongest first**.
@@ -185,7 +230,9 @@ Candidates are sorted strongest-first, then candidates within **8 pixels** of al
 
 The direct expression for $\lambda_{\min}$ subtracts two potentially similar numbers and can lose precision near an edge. An alternative is to compute $\lambda_{\max}$ and use
 
-$$\lambda_{\min}=\det(M)/\lambda_{\max}$$
+$$
+\lambda_{\min} = \frac{\det(M)}{\lambda_{\max}}
+$$
 
 when $\lambda_{\max}>0$. This was discussed as an optional numerical improvement, **not** a confirmed fix required for this test.
 
@@ -201,7 +248,12 @@ However, even a strong corner is not guaranteed to track successfully: large dis
 
 ## 9. Quick revision
 
-- **Same tensor:** Harris and Shi-Tomasi use the same $M=\begin{bmatrix}A&B\\B&C\end{bmatrix}$.
+- **Same tensor:** Harris and Shi-Tomasi use the same tensor:
+
+  $$
+  M = \begin{bmatrix}A & B \\ B & C\end{bmatrix}
+  $$
+
 - **Different response:** Harris uses $\det(M)-k\operatorname{trace}(M)^2$; Shi-Tomasi uses $\lambda_{\min}$.
 - **Both A, B, C matter:** $B$ accounts for coupling and rotated principal directions.
 - **Eigenvector:** principal direction; **eigenvalue:** variation strength along it.
