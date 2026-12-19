@@ -1,10 +1,10 @@
-# Laplacian of Gaussian (LoG): Interview and Implementation Notes
+# Laplacian of Gaussian (LoG): Implementation Notes
 
 ## What is LoG?
 
 **LoG is a multi-scale blob detector** used to identify bright or dark image regions and estimate their centers and characteristic sizes.
 
-## Algorithm: interview sequence
+## Algorithm: sequence
 
 1. **Gaussian smoothing:** Blur the grayscale image to reduce noise and examine image structures at a chosen scale.
 2. **Laplacian:** Measure the curvature of the smoothed image `L` using second spatial derivatives:
@@ -35,11 +35,8 @@ Gaussian blur reduces noise and turns abrupt transitions into smoother intensity
 
 **Important:** A strong Laplacian response alone does not prove that a blob exists; edges and other structures can also respond. We therefore check spatial-and-scale extrema and reject weak candidates. Gaussian sigma controls the scale of structures examined; the extremum's sigma helps estimate blob size.
 
-## 30-second interview answer
-
-> Laplacian of Gaussian is a multi-scale blob detection technique. First, we smooth the image with a Gaussian filter and compute the Laplacian to measure second-order intensity changes. We repeat this at multiple scales and normalize the responses by sigma squared so they can be compared fairly. Local extrema across position and scale identify candidate blob centers, and the scale at an extremum estimates blob size.
-
-## Implementation doubts clarified
+## 
+## Points to remember
 
 ### 1. Scale index vs. Gaussian sigma
 
@@ -97,8 +94,6 @@ At $\sigma=1.5$:
 
 After calculating all weights, divide each by their sum so the kernel sums to **1**. The Gaussian prefactor $1/(2\pi\sigma^2)$ is not needed when weights are normalized this way. Apply the resulting matrix using ordinary convolution.
 
-**Code-design choice:** Generate the kernel once per sigma, then convolve it with every image pixel. This separates kernel construction from image filtering and avoids repeated exponential calculations.
-
 ### 4. Where does the discrete Laplacian formula come from?
 
 Start with the difference of adjacent first differences, assuming one-pixel spacing.
@@ -148,4 +143,4 @@ Each sigma produces a blurred image and a scale-normalized Laplacian response im
 8. Output each candidate's `(x, y, sigma, radius, response)`.
 9. Draw **red** circles and center crosses in a color PPM image.
 
-**Practical limits:** Scale sampling, response thresholds, image borders, discrete filtering, and non-circular blobs affect accuracy. This is a readable teaching baseline, not a fully tuned detector.
+**Practical limits:** Scale sampling, response thresholds, image borders, discrete filtering, and non-circular blobs affect accuracy. 
